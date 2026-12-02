@@ -76,9 +76,13 @@ python simulate_spectrum.py --spectrum mono --recoil_type NR --n_events 100 --en
 python simulate_spectrum.py --spectrum wimp --recoil_type NR --n_events 200 --wimp_mass 1000
 ```
 
-Key flags: `--per_sensor` (per-sensor arrays), `--save_raw` (HDF5 per-quanta data for waveforms), `--fano_singlet/triplet/ir` (Fano factors), `--max_qp` (QP cap with reweighting).
+**For waveform simulations and the notebook analyses, run with `--per_sensor --save_raw`:** `--per_sensor` stores the signals as per-sensor arrays in the `.npz` summary, and `--save_raw` writes the per-quanta raw data to a companion `.h5` file for waveform generation.
 
-Detector geometry, reflection probabilities, photon energies, Rayleigh MFP, fluorescence yield, and singlet fraction are set in the configuration block at the top of the script.
+Key flags: `--geometry` (also sets the geometry-matched fill/cell/sensor-height defaults), `--fill_height`, `--cell_radius`, `--sensor_height_above_fill` (height of the top sensors above the liquid surface), `--per_sensor` (per-sensor arrays), `--save_raw` (HDF5 per-quanta data for waveforms), `--fano_singlet/triplet/ir` (Fano factors), `--max_qp` (QP cap with reweighting).
+
+The detector geometry and the event position distribution are set at the command line: `--geometry` selects the detector (and its geometry-matched fill/cell/sensor-height defaults, each overridable individually), and `--vertex_dist {cylinder,point,disk,annulus}` selects the event position distribution — pin a point vertex with `--vertex_x` / `--vertex_y` / `--vertex_z`, and bound disk/annulus positions with `--vertex_r` / `--vertex_r_inner` / `--vertex_r_outer`.
+
+Run `python simulate_spectrum.py --help` for the full list of options. Their defaults are stored in the configuration block at the top of `simulate_spectrum.py` (reflection probabilities, photon energies, Rayleigh MFP, fluorescence yield, singlet fraction, and more).
 
 Runtime: ~10,000 events ≈ 1 hour on a single CPU core.
 
@@ -86,14 +90,36 @@ Runtime: ~10,000 events ≈ 1 hour on a single CPU core.
 
 | Notebook | Description |
 |---|---|
-| `Channel_Signal_Distributions.ipynb` | Full analysis: yield curves, detector diagrams, 2D discrimination, arrival times |
+| `Channel_Signal_Distributions.ipynb` | Full analysis: yield curves, 2D discrimination, arrival times |
+| `Detector_Geometries.ipynb` | 2D schematics (side cross-section + top view) of all six built-in geometries |
+| `Flat_NR_vs_ER_Comparison.ipynb` | Flat-spectrum NR vs. ER comparison: quanta, yields, discrimination — reads `.npz` outputs of `simulate_spectrum.py` (see below) |
+| `Propagation_Paths.ipynb` | Singlet/triplet/QP/evaporation tracks through the cell, with sensor hits marked |
 | `HeRM_basic.ipynb` | QP dispersion, critical angles, ER/NR yields, momentum sampling |
 | `HeRM_QP_Sim.ipynb` | Evaporation signal: trajectories, per-sensor maps, wall reflection comparisons |
 | `HeRM_Singlet_Sim.ipynb` | Singlet photon propagation: paths, hit positions, reflection comparisons |
 
-## Map generation
+### Notebook inputs
 
-Pre-computed light collection efficiency (LCE) and quasiparticle evaporation (QPE) maps accelerate simulations. Generate with `processMapsInParallel.py` and merge with `Merge2DMaps.py`. Compute-intensive — best run on a cluster.
+`Flat_NR_vs_ER_Comparison.ipynb` and `Channel_Signal_Distributions.ipynb` read
+`.npz` summary files produced by `simulate_spectrum.py`. They expect these in a
+`Sims/` directory beside `Example_notebooks/` (not part of the repository).
+Regenerate the flat-spectrum inputs used by `Flat_NR_vs_ER_Comparison.ipynb`
+(default `HeRALD_LBNL_TopOnly` geometry; ~1 h per 10,000 events):
+
+```bash
+mkdir -p Sims && cd Sims
+python ../simulate_spectrum.py --spectrum flat --recoil_type ER --n_events 10000 --flat_min 10 --flat_max 10000 --seed 42069
+python ../simulate_spectrum.py --spectrum flat --recoil_type NR --n_events 10000 --flat_min 10 --flat_max 10000 --seed 42069
+```
+
+`simulate_spectrum.py` auto-generates the output filenames, which match
+`ER_FILE` / `NR_FILE` at the top of the notebook
+(`Spectrum_Flat_ER_energyMin_10_energyMax_10000_nEvents_10000_seed_42069_HeraldLBNL_TopOnly.npz`
+and the NR equivalent). If you change `--n_events`, the energy range, or
+`--seed`, update `ER_FILE` / `NR_FILE` to the generated names.
+
+`Detector_Geometries.ipynb` and `Propagation_Paths.ipynb` run entirely from
+`import HeRM as H` and need no input data.
 
 ## Contact
 

@@ -72,20 +72,25 @@ DETECTOR_GEOMETRY = "HeRALD_LBNL_TopOnly"   # Options: HeRALD_v1, HeRALD_v1_mono
                                             #          HeRALD_LBNL, HeRALD_LBNL_TopOnly,
                                             #          HeRALD_UMass_splitCPD, HeRALD_UMass_monolithic
 
-# Geometry-matched defaults for fill height and cell radius.
+# Geometry-matched defaults for fill height, cell radius, and the height of
+# the top sensors above the fill.
 # Set to None to use the built-in default for the chosen geometry,
 # or override with a specific value.
 _GEOMETRY_DEFAULTS = {
-    "HeRALD_v1":              {"fill_height": 4.8, "cell_radius": 3.5},
-    "HeRALD_v1_monolithic":   {"fill_height": 4.8, "cell_radius": 3.5},
-    "HeRALD_LBNL":            {"fill_height": 3.0, "cell_radius": 2.381},
-    "HeRALD_LBNL_TopOnly":    {"fill_height": 3.0, "cell_radius": 2.381},
-    "HeRALD_UMass_splitCPD":  {"fill_height": 2.7, "cell_radius": 3.5},
-    "HeRALD_UMass_monolithic":{"fill_height": 2.77,"cell_radius": 3.5},
+    "HeRALD_v1":              {"fill_height": 4.8,  "cell_radius": 3.5,   "sensor_height_above_fill": 0.4},
+    "HeRALD_v1_monolithic":   {"fill_height": 4.8,  "cell_radius": 3.5,   "sensor_height_above_fill": 0.4},
+    "HeRALD_LBNL":            {"fill_height": 3.0,  "cell_radius": 2.381, "sensor_height_above_fill": 0.68},
+    "HeRALD_LBNL_TopOnly":    {"fill_height": 3.0,  "cell_radius": 2.381, "sensor_height_above_fill": 0.68},
+    "HeRALD_UMass_splitCPD":  {"fill_height": 2.7,  "cell_radius": 3.5,   "sensor_height_above_fill": 0.3},
+    "HeRALD_UMass_monolithic":{"fill_height": 2.77, "cell_radius": 3.5,   "sensor_height_above_fill": 0.23},
 }
-_defaults = _GEOMETRY_DEFAULTS.get(DETECTOR_GEOMETRY, {"fill_height": 4.8, "cell_radius": 3.5})
+_defaults = _GEOMETRY_DEFAULTS.get(DETECTOR_GEOMETRY,
+                                   {"fill_height": 4.8, "cell_radius": 3.5,
+                                    "sensor_height_above_fill": 0.4})
 FILL_HEIGHT = _defaults["fill_height"]   # Helium fill height in cm (auto from geometry)
 CELL_RADIUS = _defaults["cell_radius"]   # Cell radius in cm (auto from geometry)
+SENSOR_HEIGHT_ABOVE_FILL = _defaults["sensor_height_above_fill"]   # Top-sensor bottom face
+                                         # above the liquid surface in cm (auto from geometry)
 
 # QP channel parameters
 QP_WALL_REFLECTION_PROB = 0.3       # Probability of QP reflecting off walls
@@ -139,12 +144,17 @@ FANO_IR = 1.0
 # ============================================================
 
 
-def get_detector_config():
-    """Return a dict snapshot of all detector configuration constants."""
+def get_detector_config(detector=None):
+    """Return a dict snapshot of all detector configuration constants.
+
+    If a built VDetector is passed, the effective (post-resolution) geometry
+    values are recorded; otherwise the raw configuration values are used."""
     return dict(
         detector_geometry=DETECTOR_GEOMETRY,
         fill_height=FILL_HEIGHT,
         cell_radius=CELL_RADIUS,
+        sensor_height_above_fill=(detector.sensor_height_above_fill if detector is not None
+                                  else SENSOR_HEIGHT_ABOVE_FILL),
         qp_wall_reflection_prob=QP_WALL_REFLECTION_PROB,
         qp_wall_diffuse_prob=QP_WALL_DIFFUSE_PROB,
         qp_wall_andreev_prob=QP_WALL_ANDREEV_PROB,
@@ -195,7 +205,8 @@ def build_detector():
         raise ValueError(f"Unknown geometry '{DETECTOR_GEOMETRY}'. "
                          f"Options: {list(geometry_map.keys())}")
 
-    detector = geometry_map[DETECTOR_GEOMETRY](fill_height=FILL_HEIGHT)
+    detector = geometry_map[DETECTOR_GEOMETRY](fill_height=FILL_HEIGHT,
+                                               sensor_height_above_fill=SENSOR_HEIGHT_ABOVE_FILL)
 
     detector.set_QP_wall_reflection_prob(QP_WALL_REFLECTION_PROB)
     detector.set_QP_wall_diffuse_prob(QP_WALL_DIFFUSE_PROB)
@@ -539,11 +550,15 @@ def main():
                                     "Override any detector parameter (defaults from config block)")
     det.add_argument("--geometry", default=None,
                      choices=list(_GEOMETRY_DEFAULTS.keys()),
-                     help="Detector geometry (also sets fill_height/cell_radius defaults)")
+                     help="Detector geometry (also sets fill_height/cell_radius/"
+                          "sensor_height_above_fill defaults)")
     det.add_argument("--fill_height", type=float, default=None,
                      help="Helium fill height in cm")
     det.add_argument("--cell_radius", type=float, default=None,
                      help="Cell radius in cm")
+    det.add_argument("--sensor_height_above_fill", type=float, default=None,
+                     help="Height of the top-sensor bottom face above the liquid "
+                          "surface in cm (default: geometry's built-in height)")
 
     det.add_argument("--qp_wall_refl", type=float, default=None,
                      help="QP wall reflection probability")
@@ -636,7 +651,7 @@ def main():
         np.random.seed(args.seed)
 
     # --- Apply CLI overrides to module-level config globals ---
-    global DETECTOR_GEOMETRY, FILL_HEIGHT, CELL_RADIUS
+    global DETECTOR_GEOMETRY, FILL_HEIGHT, CELL_RADIUS, SENSOR_HEIGHT_ABOVE_FILL
     global QP_WALL_REFLECTION_PROB, QP_WALL_DIFFUSE_PROB, QP_WALL_ANDREEV_PROB
     global QP_SENSOR_REFLECTION_PROB, QP_SENSOR_DIFFUSE_PROB, QP_SENSOR_ANDREEV_PROB
     global QP_TEMPERATURE, MAX_QP_SIMULATED
@@ -651,18 +666,22 @@ def main():
     global FANO_SINGLET, FANO_TRIPLET, FANO_IR
     global STEP_SIZE, MAX_DIST
 
-    # Geometry first: sets DETECTOR_GEOMETRY and recalculates fill_height/cell_radius defaults
+    # Geometry first: sets DETECTOR_GEOMETRY and recalculates the geometry-matched
+    # fill_height/cell_radius/sensor_height defaults
     if args.geometry is not None:
         DETECTOR_GEOMETRY = args.geometry
         gd = _GEOMETRY_DEFAULTS[args.geometry]
         FILL_HEIGHT = gd["fill_height"]
         CELL_RADIUS = gd["cell_radius"]
+        SENSOR_HEIGHT_ABOVE_FILL = gd["sensor_height_above_fill"]
 
     # Explicit fill_height/cell_radius override geometry defaults
     if args.fill_height is not None:
         FILL_HEIGHT = args.fill_height
     if args.cell_radius is not None:
         CELL_RADIUS = args.cell_radius
+    if args.sensor_height_above_fill is not None:
+        SENSOR_HEIGHT_ABOVE_FILL = args.sensor_height_above_fill
 
     # QP channel
     if args.qp_wall_refl is not None:
@@ -766,6 +785,7 @@ def main():
     detector = build_detector()
     nsensors = detector.get_nsensors()
     print(f"  {nsensors} sensors configured")
+    print(f"  Top-sensor gap above fill: {detector.sensor_height_above_fill:g} cm")
     print(f"  Max QPs per event: {MAX_QP_SIMULATED} (downsample & weight if exceeded)")
     print(f"  Vertex distribution: {vtx_desc}")
 
@@ -863,7 +883,7 @@ def main():
         detected_count=detected_count,
         mean_arrival_time=mean_arrival_time,
         spectrum_mode=np.array(args.spectrum),
-        detector_config=np.array(get_detector_config()),
+        detector_config=np.array(get_detector_config(detector)),
         random_seed=np.array(args.seed if args.seed is not None else -1),
         vertex_positions=vertex_positions,
         vertex_dist=np.array(args.vertex_dist),
